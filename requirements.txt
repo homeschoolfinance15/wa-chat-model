@@ -1,0 +1,18 @@
+# Stages 1 and 3 (CPU, local)
+pyyaml
+transformers>=4.57
+huggingface-hub>=0.25,<2.0   # datasets 5.x needs <2.0
+tokenizers
+# Stage 2: media -> text (GPU; media_pipeline.ipynb installs these)
+faster-whisper
+wordfreq
+pillow
+accelerate
+torch
+# Stage 4: training (GPU; train.ipynb installs bitsandbytes; optional: unsloth with train.backend: unsloth)
+peft
+bitsandbytes
+datasets
+# Stages 5-6: inference, eval, UI
+gradio
+pandas

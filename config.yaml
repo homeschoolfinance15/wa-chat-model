@@ -1,0 +1,90 @@
+# ---- Paths ----
+paths:
+  zip: ~/Downloads/WhatsApp.zip
+  raw_dir: data/raw
+  chat_glob: "WhatsApp Chat with *.txt"
+  messages: data/interim/messages.jsonl
+  missing_report: data/interim/missing_media.txt
+  media_text: data/interim/media_text.jsonl
+  vocab_prompt: data/interim/whisper_prompt.txt
+  train: data/processed/train.jsonl
+  val: data/processed/val.jsonl
+  balance_report: data/processed/balance_report.md
+  outputs: outputs
+  adapters: adapters               # shared/, manifest.json, stage1_metrics.json
+  group_base: models/group-base    # base + shared adapter merged, 16-bit
+  checkpoints: outputs/checkpoints
+
+# ---- Parsing ----
+parse:
+  date_format: "%m/%d/%y"        # Android US export; use "%d/%m/%y" for day-first locales
+  time_format: "%I:%M %p"        # 12h; use "%H:%M" for 24h exports
+  speakers_file: speakers.yaml   # optional alias map {raw_name: display_name}
+  anonymize_phone_numbers: true  # unsaved contacts ("+1 (555) ...") become "Guest 1", "Guest 2", ...
+
+# ---- Media → text (stage 2) ----
+media:
+  use_api: false                 # true sends member content to a cloud provider — opt-in only
+  whisper_model: large-v3
+  whisper_device: auto           # cuda on Colab, cpu locally
+  whisper_compute_type: auto     # float16 on GPU, int8 on CPU
+  whisper_languages: [en, he]    # auto-detect restricted to these; [] = any language
+  vlm_model: Qwen/Qwen3-VL-4B-Instruct   # fits a T4; use Qwen/Qwen3-VL-8B-Instruct on L4/A100
+  vlm_max_new_tokens: 48
+  prompt_vocab_size: 200
+
+# ---- Dataset (stage 3) ----
+dataset:
+  session_gap_hours: 6
+  gap_marker_minutes: 45
+  max_transcript_words: 120
+  max_tokens: 1024
+  overlap: 0.25
+  val_fraction: 0.10
+  tokenizer: Qwen/Qwen3-4B-Base
+  # Type B (per-speaker reply) examples, spec 6.4
+  min_msgs_for_target: 40        # members below this get no reply examples (still appear in context)
+  reply_context_messages: 30     # previous messages in the session shown before "Name:"
+  max_oversample: 3              # quiet members repeated at most 3x
+  mix_ratio: 0.5                 # max share of B in train, by loss-bearing tokens (A is never cut)
+  seed: 42
+
+# ---- Training (stage 4, Colab): python src/train.py stage1 ----
+train:
+  # A Qwen3 *base* model. (Qwen3.5 ships 4B and 9B; its 9B is a hybrid linear-attention
+  # multimodal model, a riskier fine-tune target.) Keep dataset.tokenizer the same model.
+  # Set for a T4 (what this repo was run with). On an L4/A100 you can use Qwen/Qwen3-8B-Base here and in
+  # dataset.tokenizer, 2048 for max_seq_length and dataset.max_tokens, 3 epochs and eval_steps 25, then rebuild the dataset.
+  base_model: Qwen/Qwen3-4B-Base
+  backend: hf                    # "unsloth" uses Unsloth if installed, else transformers + PEFT
+  load_in_4bit: true
+  max_seq_length: 1024
+  target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+  seed: 42
+  stage1:                        # shared group model
+    lora_r: 16
+    lora_alpha: 32
+    lora_dropout: 0.05
+    learning_rate: 1.0e-4
+    lr_scheduler: cosine
+    warmup_ratio: 0.05
+    weight_decay: 0.01
+    per_device_batch_size: 4
+    grad_accum: 4                # effective batch 16
+    num_epochs: 2
+    eval_steps: 50               # best checkpoint by val loss is kept
+
+# ---- Inference / eval ----
+infer:
+  context_messages: 40
+  temperature: 0.8               # "typical" 0.5, "wild" 1.0
+  top_p: 0.95
+  repetition_penalty: 1.05
+  max_new_tokens: 120
+  speaker_sampling_temperature: 0.7   # simulate(): how adventurous the who-speaks-next pick is
+ui:
+  share: true                    # temporary public gradio.live link: treat it as private, never post it
+eval:
+  blind_test_n: 30
+  memorization_samples: 200
+  memorization_ngram: 10

@@ -1,0 +1,19 @@
+# private chat data, media and member names
+data/
+*.zip
+*.jsonl
+speakers.yaml
+# trained weights and run outputs
+adapters/
+models/
+outputs/
+checkpoints/
+dist/
+*.safetensors
+*.bin
+*.gguf
+logs_*.txt
+# generated per runtime by the notebooks
+config.colab.yaml
+__pycache__/
+.ipynb_checkpoints/

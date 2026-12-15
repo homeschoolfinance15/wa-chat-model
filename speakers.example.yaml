@@ -1,0 +1,5 @@
+# Copy to speakers.yaml (git-ignored: it holds real names) to merge one person who appears under two names,
+# or to rename anyone. Keys are names exactly as they appear in the export; values are the names to use.
+# Unsaved contacts (bare phone numbers) are renamed "Guest 1", "Guest 2", ... automatically.
+"Alex (work phone)": "Alex"
+"alex_k": "Alex"
