@@ -30,6 +30,96 @@ No chat template, no instruct model, no preference tuning: it imitates real mess
 
 Validation loss started creeping back up in the second epoch, so `train.stage1.num_epochs: 1` would give the same model in about half the time. Only 169 of 512 media files were described in this run (a CUDA-library issue in Colab, now fixed in `media_pipeline.ipynb`). Rerunning the media step and retraining should help further.
 
+## Use it with your own chat (step by step)
+
+No coding or local setup needed: everything runs in Google Drive and free Google Colab. Plan on about 3 hours, mostly waiting on the GPU.
+
+**You need:** an Android phone with the WhatsApp chat, a Google account with ~10 GB free in Drive (the trained model is ~8 GB), and a group chat with at least a few thousand messages.
+
+> **Ask your group first.** The model learns from everyone's messages and can repeat real ones word for word. Make sure the people in the chat are okay with it, and keep the model and the app link private.
+
+### 1. Export the chat
+
+1. On your **Android** phone, open the group in WhatsApp.
+2. Tap **⋮ → More → Export chat → Include media**.
+3. Save the file to Google Drive, or send it to yourself and download it.
+
+WhatsApp names the file something like `WhatsApp Chat with Family.zip`. **Rename it to exactly `WhatsApp.zip`.** The notebooks only look for that name.
+
+iPhone exports aren't supported yet: their lines are formatted differently (`[date, time] Name: …`), and the parser will find 0 messages.
+
+### 2. Get the code
+
+1. On this repo's GitHub page, click **Code → Download ZIP**.
+2. Unzip it. You get a folder named `wa-chat-model-main`.
+
+### 3. Put everything in Google Drive
+
+1. In **My Drive**, create a folder named exactly **`wa-chat-model`**. The notebooks look for this name.
+2. Upload the **contents** of `wa-chat-model-main` into it, not the folder itself. The result should look like `My Drive/wa-chat-model/src/`, `My Drive/wa-chat-model/notebooks/`, `My Drive/wa-chat-model/config.yaml`, …
+3. Upload `WhatsApp.zip` into the same `wa-chat-model` folder. Directly in **My Drive** also works.
+
+```
+My Drive/
+└── wa-chat-model/
+    ├── WhatsApp.zip        ← your renamed export (or put it directly in My Drive)
+    ├── config.yaml
+    ├── notebooks/
+    ├── src/
+    └── …
+```
+
+### 4. Check `config.yaml` (most people can skip this)
+
+Open `config.yaml` in Drive with a text editor (or download it, edit, and re-upload):
+
+- **Day-first dates** (31/12/24, used in most countries outside the US): set `parse.date_format: "%d/%m/%y"`.
+- **24-hour time** (21:30 instead of 9:30 PM): set `parse.time_format: "%H:%M"`.
+- **Languages:** set `media.whisper_languages` to your chat's languages, like `[en]` or `[en, es]`, or `[]` to auto-detect.
+- **Small chat?** Members need 40+ messages to get their own reply examples (`dataset.min_msgs_for_target`). Lower it for a smaller group.
+
+### 5. Run `media_pipeline.ipynb` (~1 hour)
+
+1. In Drive, open `wa-chat-model/notebooks/media_pipeline.ipynb`. If it doesn't open in Colab, right-click it and choose **Open with → Google Colaboratory**. If Colab isn't listed, use **Connect more apps** to add it.
+2. Choose **Runtime → Change runtime type → T4 GPU → Save**.
+3. Choose **Runtime → Run all**.
+4. When it asks **"Permit this notebook to access your Google Drive files?"**, click **Connect to Google Drive** and allow access.
+5. Check the **parse** output: the sender list and date range should look like your chat. If it says 0 messages, see *Troubleshooting* below.
+
+This step reads the chat, transcribes voice notes and videos, captions photos, and builds the training data. It is resumable: if Colab disconnects, run all again and it continues where it stopped.
+
+### 6. Run `train.ipynb` (~1.5 hours)
+
+1. Open `notebooks/train.ipynb`, set the runtime to **T4 GPU** again, and choose **Run all**. Approve Drive access.
+2. Leave the tab open while it trains. It prints the base model's score, trains, then prints `group-base val loss X vs base Y: BEATS base` and saves the model to `wa-chat-model/models/group-base`.
+
+To halve the time, set `train.stage1.num_epochs: 1` in `config.yaml` first. In the first run, the best checkpoint came after about one epoch anyway.
+
+### 7. Run `play.ipynb` and open the app
+
+1. Open `notebooks/play.ipynb` on a **T4 GPU** runtime.
+2. Run the first three cells one by one (setup, install, load). The third prints a sample prediction.
+3. Skip the **Eval** cell for now (it takes 20–40 minutes; run it later for a full report and a blind test).
+4. Run the last cell, **UI**. It shows the app inside the notebook and prints a link like `https://….gradio.live`.
+
+In the app:
+- **Next message:** pick a member to see 5 things they might say next.
+- **Who's next:** ranks who's likely to reply.
+- **Simulate:** type an opener like `Name: guys I just quit my job` and watch the group react.
+
+The link stays up only while that last cell is running. Anyone with the link can use a model trained on your private chat, so don't post it.
+
+### Troubleshooting
+
+| problem | fix |
+|---|---|
+| `FileNotFoundError` for the zip | the export isn't named exactly `WhatsApp.zip`, or isn't in `My Drive/wa-chat-model/` or `My Drive/` |
+| `%cd` fails / `config.yaml` not found | the Drive folder isn't named exactly `wa-chat-model`, or the repo files are one folder too deep (`wa-chat-model/wa-chat-model-main/…`) |
+| parse finds 0 messages | wrong `date_format` / `time_format` for your phone, or it's an iPhone export |
+| "Cannot connect to GPU backend" | Colab's free GPU quota ran out; try again in a few hours |
+| Colab disconnected mid-run | rerun the notebook. Media → text resumes where it stopped; training restarts from the beginning |
+| Drive is full | the merged model needs ~8 GB free |
+
 ## Repo layout
 
 ```
@@ -88,6 +178,8 @@ Name: [poll: Pizza or sushi tonight? | pizza / sushi / both]
 
 ## Run it
 
+New to this? Follow [Use it with your own chat (step by step)](#use-it-with-your-own-chat-step-by-step) above. This section is the short version, with an optional local setup.
+
 ```bash
 # local: stages 1 and 3 (stage 3 works before stage 2, with bare [photo]-style tags)
 uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python pyyaml "transformers>=4.57" tokenizers
@@ -97,7 +189,7 @@ uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python pyyaml "
 scripts/bundle_for_drive.sh       # -> dist/wa-chat-model/ (code + config + WhatsApp.zip + parsed data)
 ```
 
-Upload `dist/wa-chat-model/` to **My Drive**, so it lives at `MyDrive/wa-chat-model`. Without a local Python setup, you can also upload this repo's files to `MyDrive/wa-chat-model` and put `WhatsApp.zip` either in that folder or directly in My Drive: the notebooks look in both places. Then run the notebooks in Colab in this order, each on a **T4 GPU** runtime:
+Upload `dist/wa-chat-model/` to **My Drive**, so it lives at `MyDrive/wa-chat-model`. Without a local Python setup, you can also upload this repo's files to `MyDrive/wa-chat-model` and put the export, renamed to exactly `WhatsApp.zip`, either in that folder or directly in My Drive: the notebooks look in both places. Then run the notebooks in Colab in this order, each on a **T4 GPU** runtime:
 
 1. **`media_pipeline.ipynb`** (T4 is fine): parse, transcribe and caption media, review the spot check, rebuild the dataset with media text
 2. **`train.ipynb`** (T4 is fine; about 1.5 h): training and the loss curve
